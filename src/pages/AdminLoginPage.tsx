@@ -1,12 +1,26 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Lock, Mail, RefreshCw, ShieldCheck } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  Lock,
+  Mail,
+  RefreshCw,
+  ShieldCheck,
+  Wifi,
+} from 'lucide-react';
 import { SeoHead } from '../components/SeoHead';
 import { KckLogo } from '../components/KckLogo';
 import { useAppData } from '../context/AppDataContext';
 import { checkIsAdminUser } from '../lib/api';
 import { isAuthorizedAdminEmail } from '../lib/security';
-import { supabase } from '../lib/supabase';
+import {
+  supabase,
+  supabaseDiagnostics,
+  testSupabaseConnection,
+  type ConnectionTestResult,
+} from '../lib/supabase';
 
 type AuthMode = 'password' | 'otp' | 'register';
 
@@ -43,9 +57,22 @@ export function AdminLoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [resending, setResending] = useState(false);
+  const [testingConnection, setTestingConnection] = useState(false);
+  const [connectionTest, setConnectionTest] = useState<ConnectionTestResult | null>(null);
   const [needsVerificationEmail, setNeedsVerificationEmail] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const handleTestConnection = async () => {
+    setTestingConnection(true);
+    setConnectionTest(null);
+    try {
+      const result = await testSupabaseConnection();
+      setConnectionTest(result);
+    } finally {
+      setTestingConnection(false);
+    }
+  };
 
   const getRedirectUrl = () => {
     const base = import.meta.env.BASE_URL.endsWith('/')
@@ -268,16 +295,66 @@ export function AdminLoginPage() {
           </p>
 
           {!isConfigured && (
-            <div className="mb-6 rounded-lg border border-blue-400/30 bg-blue-500/10 p-4 text-xs text-blue-100 leading-relaxed space-y-2">
+            <div className="mb-6 rounded-lg border border-blue-400/30 bg-blue-500/10 p-4 text-xs text-blue-100 leading-relaxed space-y-2.5">
               <p className="font-semibold flex items-center gap-1.5 text-white">
                 <ShieldCheck className="w-4 h-4 text-blue-300" aria-hidden="true" />
                 Supabase Connection Required
               </p>
-              <p>
-                Set <code className="font-mono text-blue-200">VITE_SUPABASE_URL</code> and{' '}
-                <code className="font-mono text-blue-200">VITE_SUPABASE_ANON_KEY</code> and enable
-                Google OAuth + Email Confirmation in Supabase Authentication settings.
+              <ul className="space-y-1 text-blue-100/90 font-mono text-[11px]">
+                <li>
+                  VITE_SUPABASE_URL:{' '}
+                  {supabaseDiagnostics.urlValid
+                    ? 'detected & valid'
+                    : supabaseDiagnostics.urlPresent
+                      ? 'invalid format'
+                      : 'missing at build time'}
+                </li>
+                <li>
+                  VITE_SUPABASE_ANON_KEY:{' '}
+                  {supabaseDiagnostics.keyValid
+                    ? `detected (${supabaseDiagnostics.keyKind})`
+                    : supabaseDiagnostics.keyKind === 'secret_rejected'
+                      ? 'secret key rejected'
+                      : 'missing at build time'}
+                </li>
+              </ul>
+              {(supabaseDiagnostics.urlError || supabaseDiagnostics.keyError) && (
+                <p className="text-amber-200">
+                  {supabaseDiagnostics.urlError || supabaseDiagnostics.keyError}
+                </p>
+              )}
+              <p className="text-blue-100/80">
+                Vite embeds <code className="font-mono text-white">VITE_*</code> variables during
+                the build. After adding them in Netlify (with <strong>Builds</strong> scope
+                enabled), trigger <strong>Clear cache and deploy site</strong>.
               </p>
+              <button
+                type="button"
+                disabled={testingConnection}
+                onClick={() => void handleTestConnection()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white/10 hover:bg-white/20 text-white font-semibold transition-colors"
+              >
+                <Wifi className="w-3.5 h-3.5" aria-hidden="true" />
+                {testingConnection ? 'Checking...' : 'Run Connection Check'}
+              </button>
+            </div>
+          )}
+
+          {connectionTest && (
+            <div
+              role="status"
+              className={`mb-5 rounded-lg border px-4 py-3 text-xs leading-relaxed flex items-start gap-2 ${
+                connectionTest.ok
+                  ? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-100'
+                  : 'border-amber-400/30 bg-amber-500/10 text-amber-100'
+              }`}
+            >
+              {connectionTest.ok ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5" aria-hidden="true" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
+              )}
+              <span>{connectionTest.message}</span>
             </div>
           )}
 
@@ -383,6 +460,27 @@ export function AdminLoginPage() {
                   {resending ? 'Sending verification email...' : 'Resend Gmail verification link'}
                 </button>
               )}
+            </div>
+          )}
+
+          {mode === 'register' && (
+            <div className="mb-4 rounded-lg border border-white/10 bg-[#071120] p-3.5 text-xs text-slate-300 space-y-2.5">
+              <p className="leading-relaxed">
+                Check your live Supabase connection and database tables, or register &amp; verify
+                your authorized admin account below.
+              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
+                <span>Key: {supabaseDiagnostics.keyKind.replace('_', ' ')}</span>
+                <button
+                  type="button"
+                  disabled={testingConnection}
+                  onClick={() => void handleTestConnection()}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#1D6FF2]/20 hover:bg-[#1D6FF2]/35 text-blue-200 font-sans font-semibold transition-colors"
+                >
+                  <Wifi className="w-3.5 h-3.5" aria-hidden="true" />
+                  {testingConnection ? 'Testing...' : 'Test Connection'}
+                </button>
+              </div>
             </div>
           )}
 
