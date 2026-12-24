@@ -1,0 +1,6 @@
+{
+  "name": "KCK GROUP",
+  "description": "KCK GROUP is a software development and technology company building Android applications, web platforms, mobile games, AI projects, and business software.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
