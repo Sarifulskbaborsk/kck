@@ -47,7 +47,12 @@ export function AdminLoginPage() {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const getRedirectUrl = () => `${window.location.origin}/admin/login`;
+  const getRedirectUrl = () => {
+    const base = import.meta.env.BASE_URL.endsWith('/')
+      ? import.meta.env.BASE_URL
+      : `${import.meta.env.BASE_URL}/`;
+    return `${window.location.origin}${base}admin/login`;
+  };
 
   // Redirect once verified authorized admin session is active
   useEffect(() => {

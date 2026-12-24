@@ -14,7 +14,7 @@ import { AdminDashboardPage } from './pages/AdminDashboardPage';
 export default function App() {
   return (
     <AppDataProvider>
-      <BrowserRouter>
+      <BrowserRouter basename={import.meta.env.BASE_URL}>
         <Routes>
           {/* Public Company Pages */}
           <Route

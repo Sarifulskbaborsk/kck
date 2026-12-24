@@ -5,17 +5,23 @@ import type {
   SocialLinkRecord,
   TeamMemberRecord,
 } from '../types/database';
+import heroBackdropImg from '../assets/images/kck_hero_tech_1798121003661.jpg';
+import firstLaunchPosterImg from '../assets/images/kck_first_launch_poster_1798121005465.jpg';
+import projectAndroidImg from '../assets/images/kck_project_android_1798121005117.jpg';
+import projectWebImg from '../assets/images/kck_project_web_1798121006242.jpg';
+import projectGameImg from '../assets/images/kck_project_game_1798121005774.jpg';
+import projectAiImg from '../assets/images/kck_project_ai_1798121005499.jpg';
 
 /**
- * Generated visual assets stored in /src/assets/images/
+ * Generated visual assets bundled through Vite so paths work under any deployment base path.
  */
 export const BRAND_ASSETS = {
-  heroBackdrop: '/src/assets/images/kck_hero_tech_1798121003661.jpg',
-  firstLaunchPoster: '/src/assets/images/kck_first_launch_poster_1798121005465.jpg',
-  projectAndroid: '/src/assets/images/kck_project_android_1798121005117.jpg',
-  projectWeb: '/src/assets/images/kck_project_web_1798121006242.jpg',
-  projectGame: '/src/assets/images/kck_project_game_1798121005774.jpg',
-  projectAi: '/src/assets/images/kck_project_ai_1798121005499.jpg',
+  heroBackdrop: heroBackdropImg,
+  firstLaunchPoster: firstLaunchPosterImg,
+  projectAndroid: projectAndroidImg,
+  projectWeb: projectWebImg,
+  projectGame: projectGameImg,
+  projectAi: projectAiImg,
 } as const;
 
 /**

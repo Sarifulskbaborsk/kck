@@ -64,28 +64,29 @@ ON CONFLICT (user_id) DO NOTHING;
 
 ---
 
-## 3. GitHub & Static Hosting Deployment
+## 3. GitHub Pages Deployment (Automated with GitHub Actions)
 
-### Build Command & Output
+Repository: `https://github.com/Sarifulskbaborsk/KCK-GROUP`  
+Branch: `main`  
+Expected Live URL: `https://sarifulskbaborsk.github.io/KCK-GROUP/`
+
+### Steps to Enable Deployment
+1. Push this project to the `main` branch of `Sarifulskbaborsk/KCK-GROUP`.
+2. In your GitHub repository, go to **Settings → Pages**:
+   - Under **Build and deployment → Source**, choose **GitHub Actions**.
+3. Go to **Settings → Secrets and variables → Actions → New repository secret** and add:
+   - `VITE_SUPABASE_URL` → `https://YOUR_PROJECT_REF.supabase.co`
+   - `VITE_SUPABASE_ANON_KEY` → your public **Publishable / Anon** key *(never use a secret or `service_role` key)*
+4. Trigger deployment by pushing to `main` (or running the **Deploy KCK GROUP to GitHub Pages** workflow manually from the **Actions** tab).
+5. In **Supabase Dashboard → Authentication → URL Configuration**:
+   - Set **Site URL** to `https://sarifulskbaborsk.github.io/KCK-GROUP/`
+   - Add `https://sarifulskbaborsk.github.io/KCK-GROUP/admin/login` to **Redirect URLs**
+
+### Build Details
 - **Build command:** `npm run build`
 - **Output directory:** `dist`
-
-### Deploy via GitHub + Vercel or Netlify
-1. Push this repository to GitHub:
-   ```bash
-   git init
-   git add .
-   git commit -m "Initial KCK GROUP website"
-   git branch -M main
-   git remote add origin https://github.com/YOUR_USERNAME/kck-group-website.git
-   git push -u origin main
-   ```
-2. Import the GitHub repository into **Vercel**, **Netlify**, or **Cloudflare Pages**.
-3. Configure environment variables in the host's dashboard:
-   - `VITE_SUPABASE_URL`
-   - `VITE_SUPABASE_ANON_KEY`
-4. Deploy. `public/_redirects` is included for SPA route refreshes on Netlify/Cloudflare Pages. For Vercel, add a `vercel.json` rewrite from `/(.*)` to `/index.html`.
-5. In Supabase **Authentication → URL Configuration**, add your deployed domain to **Site URL** and **Redirect URLs**.
+- **Base path:** controlled by `VITE_BASE_PATH` (automatically set to `/KCK-GROUP/` by `.github/workflows/deploy.yml`, defaulting to `/` locally).
+- **SPA refresh & 404 fix:** handled by `public/404.html`, `public/.nojekyll`, and `BrowserRouter` `basename`.
 
 ---
 
