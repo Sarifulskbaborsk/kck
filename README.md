@@ -90,6 +90,29 @@ Expected Live URL: `https://sarifulskbaborsk.github.io/KCK-GROUP/`
 
 ---
 
+## 4. Netlify Deployment (`netlify.toml`)
+
+Repository: `https://github.com/Sarifulskbaborsk/KCK-GROUP`  
+Production Branch: `main`
+
+1. Sign in at [app.netlify.com](https://app.netlify.com) and click **Add new site → Import an existing project**.
+2. Choose **GitHub** and select **`Sarifulskbaborsk/KCK-GROUP`**.
+3. Netlify automatically detects `netlify.toml`:
+   - **Branch to deploy:** `main`
+   - **Build command:** `npm run lint && npm run build`
+   - **Publish directory:** `dist`
+   - **Base path:** `VITE_BASE_PATH=/`
+   - **Node version:** `22`
+4. Open **Site configuration → Environment variables** and add:
+   - `VITE_SUPABASE_URL` → `https://YOUR_PROJECT_REF.supabase.co`
+   - `VITE_SUPABASE_ANON_KEY` → your public **Publishable / Anon** key *(never use a secret or `service_role` key)*
+5. Click **Deploy site**. Netlify assigns a free `https://<site-name>.netlify.app` subdomain and automatically redeploys on every push to `main`.
+6. In **Supabase Dashboard → Authentication → URL Configuration**:
+   - Set **Site URL** to `https://<your-site>.netlify.app/`
+   - Add `https://<your-site>.netlify.app/admin/login` to **Redirect URLs**
+
+---
+
 ## Security Notes
 
 - Uses **Supabase Auth + Row Level Security (RLS)** exclusively (no Firebase anywhere).
