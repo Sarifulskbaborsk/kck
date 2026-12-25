@@ -6,13 +6,22 @@
 -- 1. Helper extension for UUID generation
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
--- 2. Admin Users Table (Locked strictly to the single authorized KCK GROUP admin email)
+-- 2. Admin Users Table (Locked strictly to authorized KCK GROUP admin emails)
 CREATE TABLE IF NOT EXISTS public.admin_users (
   user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
-  email TEXT NOT NULL UNIQUE CHECK (lower(email) = 'sksariful35724@gmail.com'),
+  email TEXT NOT NULL UNIQUE,
   role TEXT NOT NULL DEFAULT 'admin' CHECK (role IN ('admin', 'super_admin')),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT admin_users_email_check
+    CHECK (lower(email) IN ('sksariful35724@gmail.com', 'sksariful357@gmail.com'))
 );
+
+-- Ensure existing databases upgrade the email constraint safely when re-running this script
+ALTER TABLE public.admin_users
+  DROP CONSTRAINT IF EXISTS admin_users_email_check;
+ALTER TABLE public.admin_users
+  ADD CONSTRAINT admin_users_email_check
+  CHECK (lower(email) IN ('sksariful35724@gmail.com', 'sksariful357@gmail.com'));
 
 -- Security-definer helper so RLS policies enforce admin_users membership, authorized email, AND verified email
 CREATE OR REPLACE FUNCTION public.is_kck_admin()
@@ -23,14 +32,14 @@ STABLE
 SET search_path = public, auth
 AS $$
   SELECT
-    lower(coalesce(auth.jwt() ->> 'email', '')) = 'sksariful35724@gmail.com'
+    lower(coalesce(auth.jwt() ->> 'email', '')) IN ('sksariful35724@gmail.com', 'sksariful357@gmail.com')
     AND EXISTS (
       SELECT 1
       FROM public.admin_users au
       JOIN auth.users u ON u.id = au.user_id
       WHERE au.user_id = auth.uid()
-        AND lower(au.email) = 'sksariful35724@gmail.com'
-        AND lower(u.email) = 'sksariful35724@gmail.com'
+        AND lower(au.email) IN ('sksariful35724@gmail.com', 'sksariful357@gmail.com')
+        AND lower(u.email) IN ('sksariful35724@gmail.com', 'sksariful357@gmail.com')
         AND u.email_confirmed_at IS NOT NULL
     );
 $$;
@@ -414,10 +423,10 @@ VALUES
   ('Devon Brooks', 'AI & Backend Engineer', 'PostgreSQL & Applied AI', 'Builds secure REST services, Supabase RLS architectures, and practical automation workflows for enterprise clients.', 4)
 ON CONFLICT DO NOTHING;
 
--- Automatically register sksariful35724@gmail.com once created in Supabase Auth -> Users.
--- If you create the user AFTER running this script, re-run this INSERT statement in SQL Editor:
+-- Automatically register authorized admin Gmail accounts once created in Supabase Auth -> Users.
+-- If you create/sign in with either account AFTER running this script, re-run this INSERT statement in SQL Editor:
 INSERT INTO public.admin_users (user_id, email, role)
 SELECT id, lower(email), 'super_admin'
 FROM auth.users
-WHERE lower(email) = 'sksariful35724@gmail.com'
+WHERE lower(email) IN ('sksariful35724@gmail.com', 'sksariful357@gmail.com')
 ON CONFLICT (user_id) DO NOTHING;

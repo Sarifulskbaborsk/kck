@@ -3,10 +3,17 @@
  * Prevents unsafe schemes (javascript:, data:, vbscript:) on user/DB-managed links.
  */
 
-export const AUTHORIZED_ADMIN_EMAIL = 'sksariful35724@gmail.com';
+export const AUTHORIZED_ADMIN_EMAILS = [
+  'sksariful35724@gmail.com',
+  'sksariful357@gmail.com',
+] as const;
+
+export const AUTHORIZED_ADMIN_EMAIL = AUTHORIZED_ADMIN_EMAILS[0];
 
 export function isAuthorizedAdminEmail(email: string | null | undefined): boolean {
-  return Boolean(email && email.trim().toLowerCase() === AUTHORIZED_ADMIN_EMAIL);
+  if (!email) return false;
+  const normalized = email.trim().toLowerCase();
+  return (AUTHORIZED_ADMIN_EMAILS as readonly string[]).includes(normalized);
 }
 
 const ALLOWED_EXTERNAL_PROTOCOLS = new Set(['http:', 'https:']);
