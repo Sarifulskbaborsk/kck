@@ -66,12 +66,12 @@ ON CONFLICT (user_id) DO NOTHING;
 
 ## 3. GitHub Pages Deployment (Automated with GitHub Actions)
 
-Repository: `https://github.com/Sarifulskbaborsk/KCK-GROUP`  
+Repository: `https://github.com/Sarifulskbaborsk/kck`  
 Branch: `main`  
-Expected Live URL: `https://sarifulskbaborsk.github.io/KCK-GROUP/`
+Expected Live URL: `https://sarifulskbaborsk.github.io/kck/`
 
 ### Steps to Enable Deployment
-1. Push this project to the `main` branch of `Sarifulskbaborsk/KCK-GROUP`.
+1. Push this project to the `main` branch of `Sarifulskbaborsk/kck`.
 2. In your GitHub repository, go to **Settings → Pages**:
    - Under **Build and deployment → Source**, choose **GitHub Actions**.
 3. Go to **Settings → Secrets and variables → Actions → New repository secret** and add:
@@ -79,13 +79,13 @@ Expected Live URL: `https://sarifulskbaborsk.github.io/KCK-GROUP/`
    - `VITE_SUPABASE_ANON_KEY` → your public **Publishable / Anon** key *(never use a secret or `service_role` key)*
 4. Trigger deployment by pushing to `main` (or running the **Deploy KCK GROUP to GitHub Pages** workflow manually from the **Actions** tab).
 5. In **Supabase Dashboard → Authentication → URL Configuration**:
-   - Set **Site URL** to `https://sarifulskbaborsk.github.io/KCK-GROUP/`
-   - Add `https://sarifulskbaborsk.github.io/KCK-GROUP/` , `https://sarifulskbaborsk.github.io/KCK-GROUP/admin`, and `https://sarifulskbaborsk.github.io/KCK-GROUP/reset-password` to **Redirect URLs**.
+   - Set **Site URL** to `https://sarifulskbaborsk.github.io/kck/`
+   - Add `https://sarifulskbaborsk.github.io/kck/`, `https://sarifulskbaborsk.github.io/kck/admin`, and `https://sarifulskbaborsk.github.io/kck/reset-password` to **Redirect URLs**.
 
 ### Build Details
 - **Build command:** `npm run build`
 - **Output directory:** `dist`
-- **Base path:** controlled by `VITE_BASE_PATH` (automatically set to `/KCK-GROUP/` by `.github/workflows/deploy.yml`, defaulting to `/` locally).
+- **Base path:** defaults to `/kck/` in `vite.config.ts` (overridable with `VITE_BASE_PATH`).
 - **SPA refresh & 404 fix:** GitHub Actions copies `dist/index.html` to `dist/404.html` during workflow build; `public/` intentionally omits `_redirects` and `404.html` so Cloudflare Pages native SPA fallback works without redirect loops.
 
 ---

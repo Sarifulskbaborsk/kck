@@ -24,8 +24,8 @@ export function HomePage() {
   return (
     <>
       <SeoHead
-        title="KCK GROUP – Building Digital Solutions for Tomorrow"
-        description="KCK GROUP builds Android applications, modern web platforms, mobile games, AI projects, and business software. Innovating Technology, Building Tomorrow."
+        title="KCK GROUP House | Official Portal - KCK GROUP"
+        description="Official portal of KCK GROUP House (কেসিকে গ্রুপ হাউস) by Sariful Sekh. Explore KCK GROUP Android apps, websites, mobile games, AI tools, and releases."
       />
 
       {/* 1. Hero Section — Dark Navy + Animated Technology Mesh + Architectural Visual */}
