@@ -25,18 +25,14 @@ jobs:
       - name: Setup Node.js LTS
         uses: actions/setup-node@v4
         with:
-          node-version: lts/*
+          node-version: "22"
+          cache: "npm"
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
-      - name: Install dependencies (frozen lockfile)
-        run: bun install --frozen-lockfile
+      - name: Install dependencies (clean npm ci)
+        run: npm ci
 
       - name: Type-check TypeScript
-        run: bun run lint
+        run: npm run lint
 
       - name: Check public Supabase variables
         env:
@@ -53,7 +49,7 @@ jobs:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         run: |
-          bun run build
+          npm run build
           cp dist/index.html dist/404.html
 
       - name: Configure GitHub Pages
