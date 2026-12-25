@@ -8,12 +8,13 @@ import {
 } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import {
-  checkIsAdminUser,
+  checkAdminStatus,
   fetchProjects,
   fetchReleases,
   fetchSiteSettings,
   fetchSocialLinks,
   fetchTeamMembers,
+  type AdminCheckResult,
 } from '../lib/api';
 import {
   INITIAL_PROJECTS,
@@ -42,9 +43,11 @@ interface AppDataContextValue {
   session: Session | null;
   user: User | null;
   isAdmin: boolean;
+  adminCheckResult: AdminCheckResult | null;
   authLoading: boolean;
   isPasswordRecovery: boolean;
   clearPasswordRecovery: () => void;
+  refreshAdminStatus: () => Promise<boolean>;
   refreshPublicData: () => Promise<void>;
   signOut: () => Promise<void>;
 }
@@ -61,6 +64,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
   const [session, setSession] = useState<Session | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [adminCheckResult, setAdminCheckResult] = useState<AdminCheckResult | null>(null);
   const [authLoading, setAuthLoading] = useState(isSupabaseConfigured);
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
 
@@ -109,17 +113,19 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       setSession(nextSession);
       if (nextSession?.user?.id) {
         const emailConfirmed = Boolean(nextSession.user.email_confirmed_at);
-        const adminOk = await checkIsAdminUser(
+        const status = await checkAdminStatus(
           nextSession.user.id,
           nextSession.user.email,
           emailConfirmed
         );
         if (mounted) {
-          setIsAdmin(adminOk);
+          setIsAdmin(status.isAdmin);
+          setAdminCheckResult(status);
           setAuthLoading(false);
         }
       } else {
         setIsAdmin(false);
+        setAdminCheckResult(null);
         setAuthLoading(false);
       }
     };
@@ -144,12 +150,29 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const refreshAdminStatus = useCallback(async (): Promise<boolean> => {
+    if (!session?.user?.id) {
+      setIsAdmin(false);
+      setAdminCheckResult(null);
+      return false;
+    }
+    const status = await checkAdminStatus(
+      session.user.id,
+      session.user.email,
+      Boolean(session.user.email_confirmed_at)
+    );
+    setIsAdmin(status.isAdmin);
+    setAdminCheckResult(status);
+    return status.isAdmin;
+  }, [session]);
+
   const signOut = useCallback(async () => {
     if (supabase) {
       await supabase.auth.signOut();
     }
     setSession(null);
     setIsAdmin(false);
+    setAdminCheckResult(null);
     setIsPasswordRecovery(false);
   }, []);
 
@@ -166,9 +189,11 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         session,
         user: session?.user ?? null,
         isAdmin,
+        adminCheckResult,
         authLoading,
         isPasswordRecovery,
         clearPasswordRecovery,
+        refreshAdminStatus,
         refreshPublicData,
         signOut,
       }}

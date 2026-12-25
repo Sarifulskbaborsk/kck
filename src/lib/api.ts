@@ -133,27 +133,85 @@ export async function submitContactMessage(input: ContactFormInput): Promise<voi
   }
 }
 
-export async function checkIsAdminUser(
+export interface AdminCheckResult {
+  isAdmin: boolean;
+  reason?: 'unconfigured' | 'unverified' | 'not_authorized' | 'missing_table' | 'missing_row' | 'rls_error';
+  message?: string;
+}
+
+export async function checkAdminStatus(
   userId: string,
   email?: string | null,
   emailConfirmed = false
-): Promise<boolean> {
-  if (
-    !supabase ||
-    !isSupabaseConfigured ||
-    !userId ||
-    !isAuthorizedAdminEmail(email) ||
-    !emailConfirmed
-  ) {
-    return false;
+): Promise<AdminCheckResult> {
+  if (!supabase || !isSupabaseConfigured) {
+    return { isAdmin: false, reason: 'unconfigured', message: 'Supabase is not configured.' };
   }
+  if (!userId || !isAuthorizedAdminEmail(email)) {
+    return {
+      isAdmin: false,
+      reason: 'not_authorized',
+      message: 'This account does not have Admin Dashboard access.',
+    };
+  }
+  if (!emailConfirmed) {
+    return {
+      isAdmin: false,
+      reason: 'unverified',
+      message: 'Please verify your email address from your inbox to continue.',
+    };
+  }
+
   const { data, error } = await supabase
     .from('admin_users')
     .select('user_id, email')
     .eq('user_id', userId)
     .maybeSingle();
-  if (error || !data?.user_id) return false;
-  return isAuthorizedAdminEmail(data.email as string | null | undefined);
+
+  if (error) {
+    const msg = error.message || '';
+    if (error.code === 'PGRST205' || msg.toLowerCase().includes('schema cache') || error.code === '42P01') {
+      return {
+        isAdmin: false,
+        reason: 'missing_table',
+        message:
+          'Table public.admin_users does not exist in Supabase yet. Copy the SQL below and run it in Supabase SQL Editor.',
+      };
+    }
+    return {
+      isAdmin: false,
+      reason: 'rls_error',
+      message: `Supabase returned an error reading public.admin_users (${error.code || 'error'}): ${msg}`,
+    };
+  }
+
+  if (!data?.user_id) {
+    return {
+      isAdmin: false,
+      reason: 'missing_row',
+      message:
+        'Your email is verified, but it is not added to public.admin_users yet. Tap "Copy Admin SQL", run it in Supabase SQL Editor, then tap "Recheck Access".',
+    };
+  }
+
+  if (!isAuthorizedAdminEmail(data.email as string | null | undefined)) {
+    return {
+      isAdmin: false,
+      reason: 'not_authorized',
+      message: 'The admin_users record does not match the authorized admin email.',
+    };
+  }
+
+  return { isAdmin: true };
+}
+
+export async function checkIsAdminUser(
+  userId: string,
+  email?: string | null,
+  emailConfirmed = false
+): Promise<boolean> {
+  const result = await checkAdminStatus(userId, email, emailConfirmed);
+  return result.isAdmin;
 }
 
 export async function uploadMediaFile(file: File, folder: string): Promise<string> {

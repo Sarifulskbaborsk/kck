@@ -3,7 +3,9 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
+  Check,
   CheckCircle2,
+  Copy,
   KeyRound,
   LogIn,
   Mail,
@@ -27,6 +29,43 @@ import {
 } from '../lib/supabase';
 
 export type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset';
+
+const ADMIN_SETUP_SQL = `CREATE TABLE IF NOT EXISTS public.admin_users (
+  user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  email TEXT NOT NULL UNIQUE,
+  role TEXT NOT NULL DEFAULT 'admin' CHECK (role IN ('admin', 'super_admin')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.admin_users DROP CONSTRAINT IF EXISTS admin_users_email_check;
+DELETE FROM public.admin_users WHERE lower(email) <> 'sksariful357@gmail.com';
+ALTER TABLE public.admin_users ADD CONSTRAINT admin_users_email_check CHECK (lower(email) = 'sksariful357@gmail.com');
+
+ALTER TABLE public.admin_users ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Admins can view own record" ON public.admin_users;
+CREATE POLICY "Admins can view own record"
+  ON public.admin_users FOR SELECT TO authenticated USING (user_id = auth.uid());
+
+CREATE OR REPLACE FUNCTION public.is_kck_admin()
+RETURNS BOOLEAN LANGUAGE sql SECURITY DEFINER STABLE SET search_path = public, auth AS $$
+  SELECT lower(coalesce(auth.jwt() ->> 'email', '')) = 'sksariful357@gmail.com'
+    AND EXISTS (
+      SELECT 1 FROM public.admin_users au
+      JOIN auth.users u ON u.id = au.user_id
+      WHERE au.user_id = auth.uid()
+        AND lower(au.email) = 'sksariful357@gmail.com'
+        AND lower(u.email) = 'sksariful357@gmail.com'
+        AND u.email_confirmed_at IS NOT NULL
+    );
+$$;
+
+INSERT INTO public.admin_users (user_id, email, role)
+SELECT id, lower(email), 'super_admin'
+FROM auth.users
+WHERE lower(email) = 'sksariful357@gmail.com'
+ON CONFLICT (user_id) DO UPDATE SET email = EXCLUDED.email, role = 'super_admin';
+
+SELECT user_id, email, role, created_at FROM public.admin_users;`;
 
 interface AuthPageProps {
   /** When true, renders as the dedicated Admin Portal login at /admin */
@@ -63,9 +102,11 @@ export function AuthPage({ adminPortal = false, initialMode = 'signin' }: AuthPa
     isConfigured,
     user,
     isAdmin,
+    adminCheckResult,
     authLoading,
     isPasswordRecovery,
     clearPasswordRecovery,
+    refreshAdminStatus,
     signOut,
   } = useAppData();
   const navigate = useNavigate();
@@ -77,11 +118,39 @@ export function AuthPage({ adminPortal = false, initialMode = 'signin' }: AuthPa
   const [submitting, setSubmitting] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [resending, setResending] = useState(false);
+  const [recheckingAdmin, setRecheckingAdmin] = useState(false);
+  const [copiedSql, setCopiedSql] = useState(false);
   const [testingConnection, setTestingConnection] = useState(false);
   const [connectionTest, setConnectionTest] = useState<ConnectionTestResult | null>(null);
   const [needsVerificationEmail, setNeedsVerificationEmail] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const handleRecheckAdmin = async () => {
+    setRecheckingAdmin(true);
+    setError(null);
+    setSuccessMessage(null);
+    try {
+      const allowed = await refreshAdminStatus();
+      if (allowed) {
+        navigate('/admin', { replace: true });
+      } else {
+        setError('Admin access is still not active in public.admin_users yet. Run the SQL in Supabase SQL Editor and try again.');
+      }
+    } finally {
+      setRecheckingAdmin(false);
+    }
+  };
+
+  const handleCopyAdminSql = async () => {
+    try {
+      await navigator.clipboard.writeText(ADMIN_SETUP_SQL);
+      setCopiedSql(true);
+      setTimeout(() => setCopiedSql(false), 2500);
+    } catch {
+      setError('Could not copy automatically. Run supabase/schema.sql in Supabase SQL Editor.');
+    }
+  };
 
   // Automatically switch into password reset form when Supabase recovery link is opened
   useEffect(() => {
@@ -562,17 +631,56 @@ export function AuthPage({ adminPortal = false, initialMode = 'signin' }: AuthPa
           )}
 
           {user && !isAdmin && !authLoading && mode !== 'reset' && (
-            <div className="mb-6 rounded-lg border border-amber-400/30 bg-amber-500/10 p-4 text-xs text-amber-100 space-y-2.5">
+            <div className="mb-6 rounded-lg border border-amber-400/30 bg-amber-500/10 p-4 text-xs text-amber-100 space-y-3 leading-relaxed">
               <p>
                 Signed in as <strong>{user.email}</strong>.{' '}
-                {!user.email_confirmed_at
-                  ? 'Please verify your email address from your inbox to continue.'
-                  : isAuthorizedAdminEmail(user.email)
-                    ? 'Run the admin_users INSERT query in Supabase SQL Editor to activate Admin Dashboard access.'
-                    : adminPortal
-                      ? 'This account does not have Admin Dashboard access.'
-                      : 'Your account is active.'}
+                {adminCheckResult?.message ||
+                  (!user.email_confirmed_at
+                    ? 'Please verify your email address from your inbox to continue.'
+                    : isAuthorizedAdminEmail(user.email)
+                      ? 'Run the admin_users INSERT query in Supabase SQL Editor to activate Admin Dashboard access.'
+                      : adminPortal
+                        ? 'This account does not have Admin Dashboard access.'
+                        : 'Your account is active.')}
               </p>
+
+              {isAuthorizedAdminEmail(user.email) && Boolean(user.email_confirmed_at) && (
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    disabled={recheckingAdmin}
+                    onClick={() => void handleRecheckAdmin()}
+                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-md bg-[#1D6FF2] hover:bg-[#155CD1] disabled:opacity-60 text-white font-semibold transition-colors"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${recheckingAdmin ? 'animate-spin' : ''}`} aria-hidden="true" />
+                    {recheckingAdmin ? 'Checking...' : 'Recheck Access'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyAdminSql()}
+                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-md bg-white/10 hover:bg-white/20 text-white font-semibold transition-colors"
+                  >
+                    {copiedSql ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-300" aria-hidden="true" />
+                        Copied SQL
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                        Copy Admin SQL
+                      </>
+                    )}
+                  </button>
+                  <Link
+                    to="/home"
+                    className="inline-flex items-center min-h-[36px] px-3 rounded-md border border-white/15 hover:bg-white/10 text-white font-semibold transition-colors"
+                  >
+                    Open Website
+                  </Link>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center gap-3">
                 {!user.email_confirmed_at && user.email && (
                   <button
