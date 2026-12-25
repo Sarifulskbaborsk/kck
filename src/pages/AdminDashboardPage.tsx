@@ -93,9 +93,13 @@ export function AdminDashboardPage() {
 
   useEffect(() => {
     if (!authLoading && (!isConfigured || !isAuthorized)) {
-      navigate('/admin/login', { replace: true });
+      if (user && !isAuthorizedAdminEmail(user.email)) {
+        navigate('/', { replace: true });
+      } else {
+        navigate('/admin/login', { replace: true });
+      }
     }
-  }, [authLoading, isConfigured, isAuthorized, navigate]);
+  }, [authLoading, isConfigured, isAuthorized, user, navigate]);
 
   useEffect(() => {
     if (!authLoading && isAuthorized) {

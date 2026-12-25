@@ -15,7 +15,7 @@ const PRIMARY_NAV = [
 
 export function Layout({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { settings, socialLinks, isAdmin } = useAppData();
+  const { settings, socialLinks, user, isAdmin, signOut } = useAppData();
   const location = useLocation();
 
   useEffect(() => {
@@ -58,12 +58,29 @@ export function Layout({ children }: { children: ReactNode }) {
 
           {/* Zone 3: Single primary action button */}
           <div className="hidden md:flex items-center shrink-0">
-            <Link
-              to={isAdmin ? '/admin' : '/admin/login'}
-              className="px-4 py-2 text-xs font-semibold text-white bg-[#1D6FF2] hover:bg-[#155CD1] rounded-lg transition-colors duration-150 whitespace-nowrap shrink-0"
-            >
-              {isAdmin ? 'Dashboard' : 'Admin'}
-            </Link>
+            {isAdmin ? (
+              <Link
+                to="/admin"
+                className="px-4 py-2 text-xs font-semibold text-white bg-[#1D6FF2] hover:bg-[#155CD1] rounded-lg transition-colors duration-150 whitespace-nowrap shrink-0"
+              >
+                Dashboard
+              </Link>
+            ) : user ? (
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                className="px-4 py-2 text-xs font-semibold text-white bg-white/10 hover:bg-white/20 rounded-lg transition-colors duration-150 whitespace-nowrap shrink-0"
+              >
+                Sign Out
+              </button>
+            ) : (
+              <Link
+                to="/admin/login"
+                className="px-4 py-2 text-xs font-semibold text-white bg-[#1D6FF2] hover:bg-[#155CD1] rounded-lg transition-colors duration-150 whitespace-nowrap shrink-0"
+              >
+                Sign In
+              </Link>
+            )}
           </div>
 
           {/* Mobile Menu Toggle */}
@@ -110,12 +127,32 @@ export function Layout({ children }: { children: ReactNode }) {
               First Release
             </NavLink>
             <div className="pt-3 mt-2 border-t border-white/10">
-              <Link
-                to={isAdmin ? '/admin' : '/admin/login'}
-                className="flex items-center justify-center w-full min-h-[44px] rounded-lg bg-[#1D6FF2] hover:bg-[#155CD1] text-white text-sm font-semibold transition-colors"
-              >
-                {isAdmin ? 'Admin Dashboard' : 'Admin Login'}
-              </Link>
+              {isAdmin ? (
+                <Link
+                  to="/admin"
+                  className="flex items-center justify-center w-full min-h-[44px] rounded-lg bg-[#1D6FF2] hover:bg-[#155CD1] text-white text-sm font-semibold transition-colors"
+                >
+                  Admin Dashboard
+                </Link>
+              ) : user ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileOpen(false);
+                    void signOut();
+                  }}
+                  className="flex items-center justify-center w-full min-h-[44px] rounded-lg bg-white/10 hover:bg-white/20 text-white text-sm font-semibold transition-colors"
+                >
+                  Sign Out
+                </button>
+              ) : (
+                <Link
+                  to="/admin/login"
+                  className="flex items-center justify-center w-full min-h-[44px] rounded-lg bg-[#1D6FF2] hover:bg-[#155CD1] text-white text-sm font-semibold transition-colors"
+                >
+                  Sign In / Sign Up
+                </Link>
+              )}
             </div>
           </div>
         )}
@@ -203,8 +240,11 @@ export function Layout({ children }: { children: ReactNode }) {
               <Link to="/projects" className="hover:text-white transition-colors">
                 Software Catalog
               </Link>
-              <Link to="/admin/login" className="hover:text-white transition-colors">
-                Admin Portal
+              <Link
+                to={isAdmin ? '/admin' : '/admin/login'}
+                className="hover:text-white transition-colors"
+              >
+                {isAdmin ? 'Admin Dashboard' : 'Sign In'}
               </Link>
             </div>
           </div>

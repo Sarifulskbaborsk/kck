@@ -4,10 +4,11 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
-  Lock,
   Mail,
   RefreshCw,
   ShieldCheck,
+  UserPlus,
+  LogIn,
   Wifi,
 } from 'lucide-react';
 import { SeoHead } from '../components/SeoHead';
@@ -22,7 +23,7 @@ import {
   type ConnectionTestResult,
 } from '../lib/supabase';
 
-type AuthMode = 'password' | 'otp' | 'register';
+type AuthMode = 'signin' | 'signup';
 
 function GoogleIcon() {
   return (
@@ -51,9 +52,10 @@ export function AdminLoginPage() {
   const { isConfigured, user, isAdmin, authLoading, signOut } = useAppData();
   const navigate = useNavigate();
 
-  const [mode, setMode] = useState<AuthMode>('password');
+  const [mode, setMode] = useState<AuthMode>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [resending, setResending] = useState(false);
@@ -81,10 +83,15 @@ export function AdminLoginPage() {
     return `${window.location.origin}${base}admin/login`;
   };
 
-  // Redirect once verified authorized admin session is active
+  // Route signed-in users: verified authorized admin -> /admin; public verified users -> /
   useEffect(() => {
-    if (!authLoading && user && isAdmin && user.email_confirmed_at) {
+    if (authLoading || !user) return;
+    if (isAdmin && user.email_confirmed_at) {
       navigate('/admin', { replace: true });
+      return;
+    }
+    if (!isAuthorizedAdminEmail(user.email) && user.email_confirmed_at) {
+      navigate('/', { replace: true });
     }
   }, [authLoading, user, isAdmin, navigate]);
 
@@ -182,13 +189,28 @@ export function AdminLoginPage() {
       if (resendErr) {
         setError(resendErr.message);
       } else {
-        setSuccessMessage('Verification email sent. Please check your Gmail inbox and spam folder.');
+        setSuccessMessage('Verification email sent. Please check your inbox and spam folder.');
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not resend verification email.');
     } finally {
       setResending(false);
     }
+  };
+
+  const routeAfterAuth = async (userId: string, userEmail: string | undefined, emailConfirmed: boolean) => {
+    if (isAuthorizedAdminEmail(userEmail)) {
+      const allowed = await checkIsAdminUser(userId, userEmail, emailConfirmed);
+      if (allowed) {
+        navigate('/admin', { replace: true });
+        return;
+      }
+      setSuccessMessage(
+        'Your admin Gmail is verified. Run the admin_users INSERT query in Supabase SQL Editor to activate Admin Dashboard access.'
+      );
+      return;
+    }
+    navigate('/', { replace: true });
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -205,32 +227,19 @@ export function AdminLoginPage() {
     }
 
     const normalizedEmail = email.trim().toLowerCase();
-    if (!isAuthorizedAdminEmail(normalizedEmail)) {
-      setError('Access denied. Only the authorized KCK GROUP admin Gmail can sign in.');
+    if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+
+    if (mode === 'signup' && password !== confirmPassword) {
+      setError('Passwords do not match.');
       return;
     }
 
     setSubmitting(true);
     try {
-      if (mode === 'otp') {
-        const { error: otpError } = await supabase.auth.signInWithOtp({
-          email: normalizedEmail,
-          options: {
-            emailRedirectTo: getRedirectUrl(),
-            shouldCreateUser: false,
-          },
-        });
-        if (otpError) {
-          setError(otpError.message);
-          return;
-        }
-        setSuccessMessage(
-          'A secure verification link has been sent to your Gmail inbox. Click the link to sign in.'
-        );
-        return;
-      }
-
-      if (mode === 'register') {
+      if (mode === 'signup') {
         const { data, error: signUpError } = await supabase.auth.signUp({
           email: normalizedEmail,
           password,
@@ -245,18 +254,26 @@ export function AdminLoginPage() {
         if (data.user && !data.user.email_confirmed_at) {
           setNeedsVerificationEmail(normalizedEmail);
           setSuccessMessage(
-            'Account created. Please open the verification email sent to your Gmail inbox before signing in.'
+            'Account created! Please open the verification link sent to your email inbox, then sign in.'
+          );
+          setPassword('');
+          setConfirmPassword('');
+          return;
+        }
+        if (data.user && data.user.email_confirmed_at) {
+          await routeAfterAuth(
+            data.user.id,
+            data.user.email,
+            Boolean(data.user.email_confirmed_at)
           );
           return;
         }
-        setSuccessMessage(
-          'Admin account verified. Make sure this user is registered in public.admin_users, then sign in.'
-        );
-        setMode('password');
+        setSuccessMessage('Account created. You can now sign in.');
+        setMode('signin');
         return;
       }
 
-      // Standard email + password sign-in
+      // Public email + password sign-in
       const { data, error: signInError } = await supabase.auth.signInWithPassword({
         email: normalizedEmail,
         password,
@@ -265,7 +282,7 @@ export function AdminLoginPage() {
       if (signInError || !data.user) {
         if (signInError?.message?.toLowerCase().includes('email not confirmed')) {
           setNeedsVerificationEmail(normalizedEmail);
-          setError('Your Gmail address is not verified yet. Please verify it from your inbox.');
+          setError('Your email address is not verified yet. Please verify it from your inbox.');
         } else {
           setError(signInError?.message || 'Invalid email or password.');
         }
@@ -275,26 +292,17 @@ export function AdminLoginPage() {
       if (!data.user.email_confirmed_at) {
         setNeedsVerificationEmail(normalizedEmail);
         await supabase.auth.signOut();
-        setError('Please verify your Gmail address before accessing the Admin Dashboard.');
+        setError('Please verify your email address before signing in.');
         return;
       }
 
-      const allowed = await checkIsAdminUser(
+      await routeAfterAuth(
         data.user.id,
         data.user.email,
         Boolean(data.user.email_confirmed_at)
       );
-      if (!allowed) {
-        await supabase.auth.signOut();
-        setError(
-          'Access denied. Your Gmail is verified, but it must also be registered in public.admin_users.'
-        );
-        return;
-      }
-
-      navigate('/admin', { replace: true });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Sign-in failed. Please try again.');
+      setError(err instanceof Error ? err.message : 'Authentication failed. Please try again.');
     } finally {
       setSubmitting(false);
     }
@@ -303,8 +311,8 @@ export function AdminLoginPage() {
   return (
     <div className="min-h-screen bg-[#071120] text-white flex flex-col">
       <SeoHead
-        title="Admin Login"
-        description="Secure Google OAuth and Gmail-verified sign-in portal for authorized KCK GROUP administrators."
+        title={mode === 'signup' ? 'Sign Up' : 'Sign In'}
+        description="Sign in or create a KCK GROUP account using Google OAuth or email."
       />
 
       <div className="p-5 sm:p-8 flex items-center justify-between max-w-7xl w-full mx-auto">
@@ -321,15 +329,20 @@ export function AdminLoginPage() {
       <main className="flex-1 flex items-center justify-center px-5 pb-16">
         <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#0B1A30] p-7 sm:p-9">
           <div className="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-[#1D6FF2]/20 border border-[#3B82F6]/30 text-blue-300 mb-5">
-            <Lock className="w-5 h-5" aria-hidden="true" />
+            {mode === 'signup' ? (
+              <UserPlus className="w-5 h-5" aria-hidden="true" />
+            ) : (
+              <LogIn className="w-5 h-5" aria-hidden="true" />
+            )}
           </div>
 
           <h1 className="font-display text-2xl font-bold text-white mb-2">
-            Admin Portal Sign In
+            {mode === 'signup' ? 'Create Your Account' : 'Sign In to KCK GROUP'}
           </h1>
           <p className="text-sm text-slate-300 mb-6 leading-relaxed">
-            Sign in with your verified Google account or email verification link to manage KCK
-            GROUP.
+            {mode === 'signup'
+              ? 'Sign up with Google or email to get started with KCK GROUP.'
+              : 'Continue with your Google account or sign in with your email and password.'}
           </p>
 
           {!isConfigured && (
@@ -361,11 +374,6 @@ export function AdminLoginPage() {
                   {supabaseDiagnostics.urlError || supabaseDiagnostics.keyError}
                 </p>
               )}
-              <p className="text-blue-100/80">
-                Vite embeds <code className="font-mono text-white">VITE_*</code> variables during
-                the build. After adding them in Netlify (with <strong>Builds</strong> scope
-                enabled), trigger <strong>Clear cache and deploy site</strong>.
-              </p>
               <button
                 type="button"
                 disabled={testingConnection}
@@ -396,18 +404,18 @@ export function AdminLoginPage() {
             </div>
           )}
 
-          {user && (!isAdmin || !user.email_confirmed_at) && !authLoading && (
+          {user && !isAdmin && !authLoading && (
             <div className="mb-6 rounded-lg border border-amber-400/30 bg-amber-500/10 p-4 text-xs text-amber-100 space-y-2.5">
               <p>
                 Signed in as <strong>{user.email}</strong>.{' '}
                 {!user.email_confirmed_at
-                  ? 'This email address is not verified yet.'
-                  : !isAuthorizedAdminEmail(user.email)
-                    ? 'Only the authorized KCK GROUP admin Gmail can access this dashboard.'
-                    : 'Run the admin_users INSERT query in Supabase SQL Editor to activate access.'}
+                  ? 'Please verify your email address from your inbox to continue.'
+                  : isAuthorizedAdminEmail(user.email)
+                    ? 'Run the admin_users INSERT query in Supabase SQL Editor to activate Admin Dashboard access.'
+                    : 'Your account is active.'}
               </p>
               <div className="flex flex-wrap items-center gap-3">
-                {!user.email_confirmed_at && user.email && isAuthorizedAdminEmail(user.email) && (
+                {!user.email_confirmed_at && user.email && (
                   <button
                     type="button"
                     disabled={resending}
@@ -450,17 +458,16 @@ export function AdminLoginPage() {
 
           <div className="flex items-center gap-3 my-5">
             <div className="h-px flex-1 bg-white/10" />
-            <span className="text-xs text-slate-400">or use verified email</span>
+            <span className="text-xs text-slate-400">or with email</span>
             <div className="h-px flex-1 bg-white/10" />
           </div>
 
-          {/* Auth Mode Tabs */}
-          <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[#071120] border border-white/10 mb-5">
+          {/* Auth Mode Tabs: Sign In & Sign Up */}
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#071120] border border-white/10 mb-5">
             {(
               [
-                { id: 'password', label: 'Sign In' },
-                { id: 'otp', label: 'Email Link' },
-                { id: 'register', label: 'Verify Setup' },
+                { id: 'signin', label: 'Sign In' },
+                { id: 'signup', label: 'Sign Up' },
               ] as const
             ).map((tab) => (
               <button
@@ -470,8 +477,9 @@ export function AdminLoginPage() {
                   setMode(tab.id);
                   setError(null);
                   setSuccessMessage(null);
+                  setNeedsVerificationEmail(null);
                 }}
-                className={`min-h-[34px] rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
+                className={`min-h-[36px] rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
                   mode === tab.id
                     ? 'bg-[#1D6FF2] text-white'
                     : 'text-slate-300 hover:text-white'
@@ -483,9 +491,22 @@ export function AdminLoginPage() {
           </div>
 
           {successMessage && (
-            <div className="mb-4 rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-100 flex items-start gap-2 leading-relaxed">
-              <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5" aria-hidden="true" />
-              <span>{successMessage}</span>
+            <div className="mb-4 rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-100 space-y-2 leading-relaxed">
+              <div className="flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{successMessage}</span>
+              </div>
+              {needsVerificationEmail && (
+                <button
+                  type="button"
+                  disabled={resending}
+                  onClick={() => void handleResendVerification(needsVerificationEmail)}
+                  className="inline-flex items-center gap-1.5 underline font-semibold text-white"
+                >
+                  <Mail className="w-3.5 h-3.5" aria-hidden="true" />
+                  {resending ? 'Sending verification email...' : 'Resend verification email'}
+                </button>
+              )}
             </div>
           )}
 
@@ -503,70 +524,73 @@ export function AdminLoginPage() {
                   className="inline-flex items-center gap-1.5 underline font-semibold text-white"
                 >
                   <Mail className="w-3.5 h-3.5" aria-hidden="true" />
-                  {resending ? 'Sending verification email...' : 'Resend Gmail verification link'}
+                  {resending ? 'Sending verification email...' : 'Resend verification email'}
                 </button>
               )}
-            </div>
-          )}
-
-          {mode === 'register' && (
-            <div className="mb-4 rounded-lg border border-white/10 bg-[#071120] p-3.5 text-xs text-slate-300 space-y-2.5">
-              <p className="leading-relaxed">
-                Check your live Supabase connection and database tables, or register &amp; verify
-                your authorized admin account below.
-              </p>
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
-                <span>Key: {supabaseDiagnostics.keyKind.replace('_', ' ')}</span>
-                <button
-                  type="button"
-                  disabled={testingConnection}
-                  onClick={() => void handleTestConnection()}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#1D6FF2]/20 hover:bg-[#1D6FF2]/35 text-blue-200 font-sans font-semibold transition-colors"
-                >
-                  <Wifi className="w-3.5 h-3.5" aria-hidden="true" />
-                  {testingConnection ? 'Testing...' : 'Test Connection'}
-                </button>
-              </div>
             </div>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label
-                htmlFor="admin-email"
+                htmlFor="auth-email"
                 className="block text-xs font-semibold text-slate-200 mb-1.5"
               >
-                Authorized Gmail Address
+                Email Address
               </label>
               <input
-                id="admin-email"
+                id="auth-email"
                 type="email"
                 required
                 autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="Enter your authorized Gmail"
+                placeholder="you@example.com"
                 className="w-full min-h-[44px] px-3.5 rounded-lg border border-white/15 bg-[#071120] text-sm text-white placeholder:text-slate-500 focus:border-[#3B82F6] focus:outline-none"
               />
             </div>
 
-            {mode !== 'otp' && (
+            <div>
+              <label
+                htmlFor="auth-password"
+                className="block text-xs font-semibold text-slate-200 mb-1.5"
+              >
+                Password
+              </label>
+              <input
+                id="auth-password"
+                type="password"
+                required
+                minLength={mode === 'signup' ? 8 : undefined}
+                autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={
+                  mode === 'signup'
+                    ? 'Create a password (8+ characters)'
+                    : 'Enter your password'
+                }
+                className="w-full min-h-[44px] px-3.5 rounded-lg border border-white/15 bg-[#071120] text-sm text-white placeholder:text-slate-500 focus:border-[#3B82F6] focus:outline-none"
+              />
+            </div>
+
+            {mode === 'signup' && (
               <div>
                 <label
-                  htmlFor="admin-password"
+                  htmlFor="auth-confirm-password"
                   className="block text-xs font-semibold text-slate-200 mb-1.5"
                 >
-                  Password
+                  Confirm Password
                 </label>
                 <input
-                  id="admin-password"
+                  id="auth-confirm-password"
                   type="password"
                   required
-                  minLength={mode === 'register' ? 8 : undefined}
-                  autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={mode === 'register' ? 'Choose a strong password (8+ chars)' : 'Enter your password'}
+                  minLength={8}
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Re-enter your password"
                   className="w-full min-h-[44px] px-3.5 rounded-lg border border-white/15 bg-[#071120] text-sm text-white placeholder:text-slate-500 focus:border-[#3B82F6] focus:outline-none"
                 />
               </div>
@@ -579,16 +603,14 @@ export function AdminLoginPage() {
             >
               {submitting
                 ? 'Please wait...'
-                : mode === 'otp'
-                  ? 'Send Gmail Verification Link'
-                  : mode === 'register'
-                    ? 'Create & Verify Admin Account'
-                    : 'Sign In'}
+                : mode === 'signup'
+                  ? 'Create Account'
+                  : 'Sign In'}
             </button>
           </form>
 
           <p className="mt-6 text-center text-xs text-slate-400">
-            Protected by Google OAuth, Gmail verification, and Supabase Row Level Security.
+            Secured by Google OAuth, email verification, and Supabase Row Level Security.
           </p>
         </div>
       </main>
