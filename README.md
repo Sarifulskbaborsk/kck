@@ -52,7 +52,7 @@ VITE_SUPABASE_ANON_KEY=YOUR_PUBLIC_ANON_KEY
 INSERT INTO public.admin_users (user_id, email, role)
 SELECT id, lower(email), 'super_admin'
 FROM auth.users
-WHERE lower(email) IN ('sksariful35724@gmail.com', 'sksariful357@gmail.com')
+WHERE lower(email) = 'sksariful357@gmail.com'
 ON CONFLICT (user_id) DO NOTHING;
 ```
 

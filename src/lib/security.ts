@@ -3,10 +3,7 @@
  * Prevents unsafe schemes (javascript:, data:, vbscript:) on user/DB-managed links.
  */
 
-export const AUTHORIZED_ADMIN_EMAILS = [
-  'sksariful35724@gmail.com',
-  'sksariful357@gmail.com',
-] as const;
+export const AUTHORIZED_ADMIN_EMAILS = ['sksariful357@gmail.com'] as const;
 
 export const AUTHORIZED_ADMIN_EMAIL = AUTHORIZED_ADMIN_EMAILS[0];
 
