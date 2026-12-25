@@ -88,12 +88,23 @@ export function AdminLoginPage() {
     }
   }, [authLoading, user, isAdmin, navigate]);
 
-  // Surface OAuth errors safely if Supabase redirects back with an error query param
+  // Surface OAuth errors safely if Supabase redirects back with query or hash error params
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const errDesc = params.get('error_description');
+    const queryParams = new URLSearchParams(window.location.search);
+    const hashParams = new URLSearchParams(
+      window.location.hash.startsWith('#') ? window.location.hash.slice(1) : window.location.hash
+    );
+    const errCode = queryParams.get('error') || hashParams.get('error');
+    const errDesc =
+      queryParams.get('error_description') || hashParams.get('error_description');
     if (errDesc) {
-      setError(errDesc);
+      setError(errDesc.replace(/\+/g, ' '));
+    } else if (errCode) {
+      setError(
+        errCode === 'access_denied'
+          ? 'Google sign-in was cancelled or blocked. Make sure the selected Gmail is added under Test users in Google Cloud OAuth if your app is in Testing mode.'
+          : `Google sign-in error: ${errCode}`
+      );
     }
   }, []);
 
@@ -126,6 +137,33 @@ export function AdminLoginPage() {
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to start Google sign-in.');
+      setGoogleLoading(false);
+    }
+  };
+
+  const handleSwitchGoogleAccount = async () => {
+    if (!supabase || !isConfigured) return;
+    setError(null);
+    setSuccessMessage(null);
+    setNeedsVerificationEmail(null);
+    setGoogleLoading(true);
+    try {
+      await supabase.auth.signOut({ scope: 'local' });
+      const { error: oauthError } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: getRedirectUrl(),
+          queryParams: {
+            prompt: 'select_account',
+          },
+        },
+      });
+      if (oauthError) {
+        setError(oauthError.message);
+        setGoogleLoading(false);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to switch Google account.');
       setGoogleLoading(false);
     }
   };
@@ -380,6 +418,14 @@ export function AdminLoginPage() {
                     {resending ? 'Sending...' : 'Resend Verification'}
                   </button>
                 )}
+                <button
+                  type="button"
+                  disabled={googleLoading || !isConfigured}
+                  onClick={() => void handleSwitchGoogleAccount()}
+                  className="underline font-semibold text-white disabled:opacity-50"
+                >
+                  {googleLoading ? 'Opening Google...' : 'Switch Google account'}
+                </button>
                 <button
                   type="button"
                   onClick={() => void signOut()}
