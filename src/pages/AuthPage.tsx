@@ -4,26 +4,36 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
+  KeyRound,
+  LogIn,
   Mail,
   RefreshCw,
   ShieldCheck,
   UserPlus,
-  LogIn,
   Wifi,
 } from 'lucide-react';
 import { SeoHead } from '../components/SeoHead';
 import { KckLogo } from '../components/KckLogo';
+import { TechCanvasBackground } from '../components/TechCanvasBackground';
 import { useAppData } from '../context/AppDataContext';
 import { checkIsAdminUser } from '../lib/api';
 import { isAuthorizedAdminEmail } from '../lib/security';
 import {
+  getAuthRedirectUrl,
   supabase,
   supabaseDiagnostics,
   testSupabaseConnection,
   type ConnectionTestResult,
 } from '../lib/supabase';
 
-type AuthMode = 'signin' | 'signup';
+export type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset';
+
+interface AuthPageProps {
+  /** When true, renders as the dedicated Admin Portal login at /admin */
+  adminPortal?: boolean;
+  /** Optional starting view (e.g. 'reset' on /reset-password) */
+  initialMode?: AuthMode;
+}
 
 function GoogleIcon() {
   return (
@@ -48,11 +58,19 @@ function GoogleIcon() {
   );
 }
 
-export function AdminLoginPage() {
-  const { isConfigured, user, isAdmin, authLoading, signOut } = useAppData();
+export function AuthPage({ adminPortal = false, initialMode = 'signin' }: AuthPageProps) {
+  const {
+    isConfigured,
+    user,
+    isAdmin,
+    authLoading,
+    isPasswordRecovery,
+    clearPasswordRecovery,
+    signOut,
+  } = useAppData();
   const navigate = useNavigate();
 
-  const [mode, setMode] = useState<AuthMode>('signin');
+  const [mode, setMode] = useState<AuthMode>(isPasswordRecovery ? 'reset' : initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -65,37 +83,16 @@ export function AdminLoginPage() {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const handleTestConnection = async () => {
-    setTestingConnection(true);
-    setConnectionTest(null);
-    try {
-      const result = await testSupabaseConnection();
-      setConnectionTest(result);
-    } finally {
-      setTestingConnection(false);
-    }
-  };
-
-  const getRedirectUrl = () => {
-    const base = import.meta.env.BASE_URL.endsWith('/')
-      ? import.meta.env.BASE_URL
-      : `${import.meta.env.BASE_URL}/`;
-    return `${window.location.origin}${base}admin/login`;
-  };
-
-  // Route signed-in users: verified authorized admin -> /admin; public verified users -> /
+  // Automatically switch into password reset form when Supabase recovery link is opened
   useEffect(() => {
-    if (authLoading || !user) return;
-    if (isAdmin && user.email_confirmed_at) {
-      navigate('/admin', { replace: true });
-      return;
+    if (isPasswordRecovery) {
+      setMode('reset');
+      setError(null);
+      setSuccessMessage(null);
     }
-    if (!isAuthorizedAdminEmail(user.email) && user.email_confirmed_at) {
-      navigate('/', { replace: true });
-    }
-  }, [authLoading, user, isAdmin, navigate]);
+  }, [isPasswordRecovery]);
 
-  // Surface OAuth errors safely if Supabase redirects back with query or hash error params
+  // Surface OAuth or recovery errors from both query string and URL hash fragment
   useEffect(() => {
     const queryParams = new URLSearchParams(window.location.search);
     const hashParams = new URLSearchParams(
@@ -109,11 +106,36 @@ export function AdminLoginPage() {
     } else if (errCode) {
       setError(
         errCode === 'access_denied'
-          ? 'Google sign-in was cancelled or blocked. Make sure the selected Gmail is added under Test users in Google Cloud OAuth if your app is in Testing mode.'
-          : `Google sign-in error: ${errCode}`
+          ? 'Google sign-in was cancelled or blocked. Make sure your Gmail is allowed under Test users in Google Cloud OAuth if the app is in Testing mode.'
+          : `Authentication error: ${errCode}`
       );
     }
   }, []);
+
+  // Redirect already signed-in verified users when not resetting their password
+  useEffect(() => {
+    if (authLoading || !user || isPasswordRecovery || mode === 'reset') return;
+    if (isAdmin && user.email_confirmed_at) {
+      navigate('/admin', { replace: true });
+      return;
+    }
+    if (!adminPortal && !isAuthorizedAdminEmail(user.email) && user.email_confirmed_at) {
+      navigate('/', { replace: true });
+    }
+  }, [authLoading, user, isAdmin, adminPortal, isPasswordRecovery, mode, navigate]);
+
+  const handleTestConnection = async () => {
+    setTestingConnection(true);
+    setConnectionTest(null);
+    try {
+      const result = await testSupabaseConnection();
+      setConnectionTest(result);
+    } finally {
+      setTestingConnection(false);
+    }
+  };
+
+  const getCallbackTarget = () => (adminPortal ? 'admin' : '');
 
   const handleGoogleLogin = async () => {
     setError(null);
@@ -132,7 +154,7 @@ export function AdminLoginPage() {
       const { error: oauthError } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: getRedirectUrl(),
+          redirectTo: getAuthRedirectUrl(getCallbackTarget()),
           queryParams: {
             prompt: 'select_account',
           },
@@ -159,7 +181,7 @@ export function AdminLoginPage() {
       const { error: oauthError } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: getRedirectUrl(),
+          redirectTo: getAuthRedirectUrl(getCallbackTarget()),
           queryParams: {
             prompt: 'select_account',
           },
@@ -184,7 +206,7 @@ export function AdminLoginPage() {
       const { error: resendErr } = await supabase.auth.resend({
         type: 'signup',
         email: targetEmail,
-        options: { emailRedirectTo: getRedirectUrl() },
+        options: { emailRedirectTo: getAuthRedirectUrl(getCallbackTarget()) },
       });
       if (resendErr) {
         setError(resendErr.message);
@@ -198,7 +220,11 @@ export function AdminLoginPage() {
     }
   };
 
-  const routeAfterAuth = async (userId: string, userEmail: string | undefined, emailConfirmed: boolean) => {
+  const routeAfterAuth = async (
+    userId: string,
+    userEmail: string | undefined,
+    emailConfirmed: boolean
+  ) => {
     if (isAuthorizedAdminEmail(userEmail)) {
       const allowed = await checkIsAdminUser(userId, userEmail, emailConfirmed);
       if (allowed) {
@@ -210,6 +236,12 @@ export function AdminLoginPage() {
       );
       return;
     }
+
+    if (adminPortal) {
+      setError('Access denied. This account does not have administrator privileges.');
+      return;
+    }
+
     navigate('/', { replace: true });
   };
 
@@ -226,9 +258,65 @@ export function AdminLoginPage() {
       return;
     }
 
+    // Password reset completion step
+    if (mode === 'reset') {
+      if (password.length < 8) {
+        setError('New password must be at least 8 characters long.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError('Passwords do not match.');
+        return;
+      }
+      setSubmitting(true);
+      try {
+        const { error: updateErr } = await supabase.auth.updateUser({ password });
+        if (updateErr) {
+          setError(updateErr.message);
+          return;
+        }
+        clearPasswordRecovery();
+        setPassword('');
+        setConfirmPassword('');
+        setSuccessMessage('Password updated successfully. You can now continue.');
+        if (user?.id) {
+          await routeAfterAuth(user.id, user.email, Boolean(user.email_confirmed_at));
+        } else {
+          setMode('signin');
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unable to update password.');
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
     const normalizedEmail = email.trim().toLowerCase();
     if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       setError('Please enter a valid email address.');
+      return;
+    }
+
+    // Forgot Password request
+    if (mode === 'forgot') {
+      setSubmitting(true);
+      try {
+        const { error: resetErr } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
+          redirectTo: getAuthRedirectUrl('reset-password'),
+        });
+        if (resetErr) {
+          setError(resetErr.message);
+          return;
+        }
+        setSuccessMessage(
+          'If an account exists for that email, a password reset link has been sent. Please check your inbox and spam folder.'
+        );
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Could not send password reset email.');
+      } finally {
+        setSubmitting(false);
+      }
       return;
     }
 
@@ -244,7 +332,7 @@ export function AdminLoginPage() {
           email: normalizedEmail,
           password,
           options: {
-            emailRedirectTo: getRedirectUrl(),
+            emailRedirectTo: getAuthRedirectUrl(getCallbackTarget()),
           },
         });
         if (signUpError) {
@@ -273,7 +361,7 @@ export function AdminLoginPage() {
         return;
       }
 
-      // Public email + password sign-in
+      // Sign In with email + password
       const { data, error: signInError } = await supabase.auth.signInWithPassword({
         email: normalizedEmail,
         password,
@@ -308,42 +396,105 @@ export function AdminLoginPage() {
     }
   };
 
+  const titleText =
+    mode === 'reset'
+      ? 'Set New Password'
+      : mode === 'forgot'
+        ? 'Reset Your Password'
+        : adminPortal
+          ? 'Admin Portal'
+          : mode === 'signup'
+            ? 'Create Your Account'
+            : 'Sign In to KCK GROUP';
+
+  const subtitleText =
+    mode === 'reset'
+      ? 'Enter a strong new password for your KCK GROUP account.'
+      : mode === 'forgot'
+        ? 'Enter your email address and we will send a secure password reset link.'
+        : adminPortal
+          ? 'Restricted portal. Sign in with your verified administrator account.'
+          : mode === 'signup'
+            ? 'Sign up with Google or email to access KCK GROUP.'
+            : 'Innovating Technology, Building Tomorrow. Sign in with Google or email.';
+
+  const switchMode = (next: AuthMode) => {
+    setMode(next);
+    setError(null);
+    setSuccessMessage(null);
+    setNeedsVerificationEmail(null);
+  };
+
   return (
-    <div className="min-h-screen bg-[#071120] text-white flex flex-col">
+    <div className="relative min-h-screen bg-[#071120] text-white flex flex-col overflow-hidden">
       <SeoHead
-        title={mode === 'signup' ? 'Sign Up' : 'Sign In'}
+        title={adminPortal ? 'Admin Portal' : mode === 'signup' ? 'Sign Up' : 'Sign In'}
         description="Sign in or create a KCK GROUP account using Google OAuth or email."
       />
 
-      <div className="p-5 sm:p-8 flex items-center justify-between max-w-7xl w-full mx-auto">
-        <Link
-          to="/"
-          className="inline-flex items-center gap-2 text-sm text-slate-300 hover:text-white transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-          Back to Website
-        </Link>
-        <KckLogo variant="light" size="sm" />
-      </div>
+      <div aria-hidden="true" className="absolute inset-0 kck-grid-pattern pointer-events-none" />
+      <TechCanvasBackground />
 
-      <main className="flex-1 flex items-center justify-center px-5 pb-16">
-        <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#0B1A30] p-7 sm:p-9">
+      {/* Top Navigation */}
+      <header className="relative z-10 border-b border-white/10 bg-[#071120]/80 backdrop-blur-md">
+        <div className="max-w-7xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-6">
+          <Link to={adminPortal ? '/home' : '/'} className="shrink-0">
+            <KckLogo variant="light" size="md" />
+          </Link>
+
+          <nav
+            aria-label="Quick navigation"
+            className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-300"
+          >
+            <Link to="/home" className="hover:text-white transition-colors">
+              Overview
+            </Link>
+            <Link to="/projects" className="hover:text-white transition-colors">
+              Projects
+            </Link>
+            <Link to="/releases" className="hover:text-white transition-colors">
+              Releases
+            </Link>
+            <Link to="/about" className="hover:text-white transition-colors">
+              About
+            </Link>
+            <Link to="/contact" className="hover:text-white transition-colors">
+              Contact
+            </Link>
+          </nav>
+
+          <Link
+            to={adminPortal ? '/' : '/admin'}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-300 hover:text-white transition-colors whitespace-nowrap"
+          >
+            {adminPortal ? (
+              <>
+                <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                Back to Login
+              </>
+            ) : (
+              'Admin'
+            )}
+          </Link>
+        </div>
+      </header>
+
+      <main className="relative z-10 flex-1 flex items-center justify-center px-5 py-12 sm:py-16">
+        <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#0B1A30]/95 backdrop-blur-sm p-7 sm:p-9">
           <div className="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-[#1D6FF2]/20 border border-[#3B82F6]/30 text-blue-300 mb-5">
-            {mode === 'signup' ? (
+            {mode === 'forgot' || mode === 'reset' ? (
+              <KeyRound className="w-5 h-5" aria-hidden="true" />
+            ) : mode === 'signup' ? (
               <UserPlus className="w-5 h-5" aria-hidden="true" />
+            ) : adminPortal ? (
+              <ShieldCheck className="w-5 h-5" aria-hidden="true" />
             ) : (
               <LogIn className="w-5 h-5" aria-hidden="true" />
             )}
           </div>
 
-          <h1 className="font-display text-2xl font-bold text-white mb-2">
-            {mode === 'signup' ? 'Create Your Account' : 'Sign In to KCK GROUP'}
-          </h1>
-          <p className="text-sm text-slate-300 mb-6 leading-relaxed">
-            {mode === 'signup'
-              ? 'Sign up with Google or email to get started with KCK GROUP.'
-              : 'Continue with your Google account or sign in with your email and password.'}
-          </p>
+          <h1 className="font-display text-2xl font-bold text-white mb-2">{titleText}</h1>
+          <p className="text-sm text-slate-300 mb-6 leading-relaxed">{subtitleText}</p>
 
           {!isConfigured && (
             <div className="mb-6 rounded-lg border border-blue-400/30 bg-blue-500/10 p-4 text-xs text-blue-100 leading-relaxed space-y-2.5">
@@ -396,15 +547,21 @@ export function AdminLoginPage() {
               }`}
             >
               {connectionTest.ok ? (
-                <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5" aria-hidden="true" />
+                <CheckCircle2
+                  className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
               ) : (
-                <AlertCircle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
+                <AlertCircle
+                  className="w-4 h-4 text-amber-300 shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
               )}
               <span>{connectionTest.message}</span>
             </div>
           )}
 
-          {user && !isAdmin && !authLoading && (
+          {user && !isAdmin && !authLoading && mode !== 'reset' && (
             <div className="mb-6 rounded-lg border border-amber-400/30 bg-amber-500/10 p-4 text-xs text-amber-100 space-y-2.5">
               <p>
                 Signed in as <strong>{user.email}</strong>.{' '}
@@ -412,7 +569,9 @@ export function AdminLoginPage() {
                   ? 'Please verify your email address from your inbox to continue.'
                   : isAuthorizedAdminEmail(user.email)
                     ? 'Run the admin_users INSERT query in Supabase SQL Editor to activate Admin Dashboard access.'
-                    : 'Your account is active.'}
+                    : adminPortal
+                      ? 'This account does not have Admin Dashboard access.'
+                      : 'Your account is active.'}
               </p>
               <div className="flex flex-wrap items-center gap-3">
                 {!user.email_confirmed_at && user.email && (
@@ -445,55 +604,59 @@ export function AdminLoginPage() {
             </div>
           )}
 
-          {/* Google OAuth Button */}
-          <button
-            type="button"
-            disabled={googleLoading || !isConfigured}
-            onClick={() => void handleGoogleLogin()}
-            className="w-full min-h-[46px] px-4 rounded-lg bg-white hover:bg-slate-100 disabled:opacity-50 text-slate-900 text-sm font-semibold flex items-center justify-center gap-2.5 transition-colors"
-          >
-            <GoogleIcon />
-            {googleLoading ? 'Connecting to Google...' : 'Continue with Google'}
-          </button>
-
-          <div className="flex items-center gap-3 my-5">
-            <div className="h-px flex-1 bg-white/10" />
-            <span className="text-xs text-slate-400">or with email</span>
-            <div className="h-px flex-1 bg-white/10" />
-          </div>
-
-          {/* Auth Mode Tabs: Sign In & Sign Up */}
-          <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#071120] border border-white/10 mb-5">
-            {(
-              [
-                { id: 'signin', label: 'Sign In' },
-                { id: 'signup', label: 'Sign Up' },
-              ] as const
-            ).map((tab) => (
+          {(mode === 'signin' || mode === 'signup') && (
+            <>
+              {/* Google OAuth Button */}
               <button
-                key={tab.id}
                 type="button"
-                onClick={() => {
-                  setMode(tab.id);
-                  setError(null);
-                  setSuccessMessage(null);
-                  setNeedsVerificationEmail(null);
-                }}
-                className={`min-h-[36px] rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
-                  mode === tab.id
-                    ? 'bg-[#1D6FF2] text-white'
-                    : 'text-slate-300 hover:text-white'
-                }`}
+                disabled={googleLoading || !isConfigured}
+                onClick={() => void handleGoogleLogin()}
+                className="w-full min-h-[46px] px-4 rounded-lg bg-white hover:bg-slate-100 disabled:opacity-50 text-slate-900 text-sm font-semibold flex items-center justify-center gap-2.5 transition-colors"
               >
-                {tab.label}
+                <GoogleIcon />
+                {googleLoading ? 'Connecting to Google...' : 'Continue with Google'}
               </button>
-            ))}
-          </div>
+
+              <div className="flex items-center gap-3 my-5">
+                <div className="h-px flex-1 bg-white/10" />
+                <span className="text-xs text-slate-400">or with email</span>
+                <div className="h-px flex-1 bg-white/10" />
+              </div>
+
+              {/* Clean 2-Tab Switcher: Sign In & Sign Up */}
+              {!adminPortal && (
+                <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#071120] border border-white/10 mb-5">
+                  {(
+                    [
+                      { id: 'signin', label: 'Sign In' },
+                      { id: 'signup', label: 'Sign Up' },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => switchMode(tab.id)}
+                      className={`min-h-[36px] rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
+                        mode === tab.id
+                          ? 'bg-[#1D6FF2] text-white'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
 
           {successMessage && (
             <div className="mb-4 rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-100 space-y-2 leading-relaxed">
               <div className="flex items-start gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5" aria-hidden="true" />
+                <CheckCircle2
+                  className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
                 <span>{successMessage}</span>
               </div>
               {needsVerificationEmail && (
@@ -531,50 +694,67 @@ export function AdminLoginPage() {
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label
-                htmlFor="auth-email"
-                className="block text-xs font-semibold text-slate-200 mb-1.5"
-              >
-                Email Address
-              </label>
-              <input
-                id="auth-email"
-                type="email"
-                required
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-                className="w-full min-h-[44px] px-3.5 rounded-lg border border-white/15 bg-[#071120] text-sm text-white placeholder:text-slate-500 focus:border-[#3B82F6] focus:outline-none"
-              />
-            </div>
+            {mode !== 'reset' && (
+              <div>
+                <label
+                  htmlFor="auth-email"
+                  className="block text-xs font-semibold text-slate-200 mb-1.5"
+                >
+                  Email Address
+                </label>
+                <input
+                  id="auth-email"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="w-full min-h-[44px] px-3.5 rounded-lg border border-white/15 bg-[#071120] text-sm text-white placeholder:text-slate-500 focus:border-[#3B82F6] focus:outline-none"
+                />
+              </div>
+            )}
 
-            <div>
-              <label
-                htmlFor="auth-password"
-                className="block text-xs font-semibold text-slate-200 mb-1.5"
-              >
-                Password
-              </label>
-              <input
-                id="auth-password"
-                type="password"
-                required
-                minLength={mode === 'signup' ? 8 : undefined}
-                autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={
-                  mode === 'signup'
-                    ? 'Create a password (8+ characters)'
-                    : 'Enter your password'
-                }
-                className="w-full min-h-[44px] px-3.5 rounded-lg border border-white/15 bg-[#071120] text-sm text-white placeholder:text-slate-500 focus:border-[#3B82F6] focus:outline-none"
-              />
-            </div>
+            {mode !== 'forgot' && (
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label
+                    htmlFor="auth-password"
+                    className="block text-xs font-semibold text-slate-200"
+                  >
+                    {mode === 'reset' ? 'New Password' : 'Password'}
+                  </label>
+                  {mode === 'signin' && (
+                    <button
+                      type="button"
+                      onClick={() => switchMode('forgot')}
+                      className="text-xs font-medium text-blue-300 hover:text-blue-200 transition-colors"
+                    >
+                      Forgot password?
+                    </button>
+                  )}
+                </div>
+                <input
+                  id="auth-password"
+                  type="password"
+                  required
+                  minLength={mode === 'signup' || mode === 'reset' ? 8 : undefined}
+                  autoComplete={
+                    mode === 'signup' || mode === 'reset' ? 'new-password' : 'current-password'
+                  }
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={
+                    mode === 'signup' || mode === 'reset'
+                      ? 'Minimum 8 characters'
+                      : 'Enter your password'
+                  }
+                  className="w-full min-h-[44px] px-3.5 rounded-lg border border-white/15 bg-[#071120] text-sm text-white placeholder:text-slate-500 focus:border-[#3B82F6] focus:outline-none"
+                />
+              </div>
+            )}
 
-            {mode === 'signup' && (
+            {(mode === 'signup' || mode === 'reset') && (
               <div>
                 <label
                   htmlFor="auth-confirm-password"
@@ -603,14 +783,28 @@ export function AdminLoginPage() {
             >
               {submitting
                 ? 'Please wait...'
-                : mode === 'signup'
-                  ? 'Create Account'
-                  : 'Sign In'}
+                : mode === 'reset'
+                  ? 'Update Password'
+                  : mode === 'forgot'
+                    ? 'Send Reset Link'
+                    : mode === 'signup'
+                      ? 'Create Account'
+                      : 'Sign In'}
             </button>
           </form>
 
+          {(mode === 'forgot' || mode === 'reset') && (
+            <button
+              type="button"
+              onClick={() => switchMode('signin')}
+              className="mt-4 w-full text-center text-xs font-medium text-slate-300 hover:text-white transition-colors"
+            >
+              Back to Sign In
+            </button>
+          )}
+
           <p className="mt-6 text-center text-xs text-slate-400">
-            Secured by Google OAuth, email verification, and Supabase Row Level Security.
+            Secured by Supabase Authentication, Google OAuth, and Row Level Security.
           </p>
         </div>
       </main>

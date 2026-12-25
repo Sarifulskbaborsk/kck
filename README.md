@@ -59,8 +59,8 @@ ON CONFLICT (user_id) DO NOTHING;
 6. Enable **Google OAuth** & **Gmail Verification** in Supabase:
    - Go to **Authentication → Providers → Email** and turn on **Confirm email**.
    - Go to **Authentication → Providers → Google**, enable it, and add your Google Cloud OAuth Client ID and Client Secret (authorized redirect URI shown by Supabase: `https://YOUR_PROJECT_REF.supabase.co/auth/v1/callback`).
-   - Go to **Authentication → URL Configuration** and add your site URL + `/admin/login` to **Redirect URLs**.
-7. Visit `/admin/login` on the website and sign in using **Continue with Google**, a **Gmail Verification Link**, or your verified email and password.
+   - Go to **Authentication → URL Configuration** and add your site URLs (`/`, `/admin`, `/reset-password`) to **Redirect URLs**.
+7. Visit `/` on the website to sign in or sign up publicly using **Continue with Google**, **Email & Password**, or **Forgot password?**. Verified `sksariful357@gmail.com` (registered in `public.admin_users`) can open the protected **Admin Portal** at `/admin`.
 
 ---
 
@@ -80,13 +80,13 @@ Expected Live URL: `https://sarifulskbaborsk.github.io/KCK-GROUP/`
 4. Trigger deployment by pushing to `main` (or running the **Deploy KCK GROUP to GitHub Pages** workflow manually from the **Actions** tab).
 5. In **Supabase Dashboard → Authentication → URL Configuration**:
    - Set **Site URL** to `https://sarifulskbaborsk.github.io/KCK-GROUP/`
-   - Add `https://sarifulskbaborsk.github.io/KCK-GROUP/admin/login` to **Redirect URLs**
+   - Add `https://sarifulskbaborsk.github.io/KCK-GROUP/` , `https://sarifulskbaborsk.github.io/KCK-GROUP/admin`, and `https://sarifulskbaborsk.github.io/KCK-GROUP/reset-password` to **Redirect URLs**.
 
 ### Build Details
 - **Build command:** `npm run build`
 - **Output directory:** `dist`
 - **Base path:** controlled by `VITE_BASE_PATH` (automatically set to `/KCK-GROUP/` by `.github/workflows/deploy.yml`, defaulting to `/` locally).
-- **SPA refresh & 404 fix:** handled by `public/404.html`, `public/.nojekyll`, and `BrowserRouter` `basename`.
+- **SPA refresh & 404 fix:** GitHub Actions copies `dist/index.html` to `dist/404.html` during workflow build; `public/` intentionally omits `_redirects` and `404.html` so Cloudflare Pages native SPA fallback works without redirect loops.
 
 ---
 
@@ -109,7 +109,31 @@ Production Branch: `main`
 5. Click **Deploy site**. Netlify assigns a free `https://<site-name>.netlify.app` subdomain and automatically redeploys on every push to `main`.
 6. In **Supabase Dashboard → Authentication → URL Configuration**:
    - Set **Site URL** to `https://<your-site>.netlify.app/`
-   - Add `https://<your-site>.netlify.app/admin/login` to **Redirect URLs**
+   - Add `https://<your-site>.netlify.app/`, `https://<your-site>.netlify.app/admin`, and `https://<your-site>.netlify.app/reset-password` to **Redirect URLs**.
+
+---
+
+## 5. Cloudflare Pages Deployment
+
+Repository: `https://github.com/Sarifulskbaborsk/KCK-GROUP`  
+Production Branch: `main`
+
+1. In **Cloudflare Dashboard → Workers & Pages**, open your project connected to GitHub `main`.
+2. Verify **Settings → Builds & deployments**:
+   - **Framework preset:** Vite (or None)
+   - **Build command:** `npm run build`
+   - **Build output directory:** `dist`
+   - **Node version:** `22` (via `NODE_VERSION=22` environment variable if needed)
+3. Verify **Settings → Environment variables (Production)**:
+   - `VITE_SUPABASE_URL` → `https://YOUR_PROJECT_REF.supabase.co`
+   - `VITE_SUPABASE_ANON_KEY` → your public **Publishable / Anon** key *(never use `service_role` or `sb_secret_`)*
+   - `VITE_BASE_PATH` → `/`
+4. Ensure there are NO `public/_redirects` or `public/404.html` files — Cloudflare Pages uses native SPA fallback automatically.
+5. Push the latest code to GitHub `main`, then trigger **Retry deployment** (with build cache cleared if needed).
+6. In **Supabase Dashboard → Authentication → URL Configuration → Redirect URLs**, add:
+   - `https://<your-project>.pages.dev/`
+   - `https://<your-project>.pages.dev/admin`
+   - `https://<your-project>.pages.dev/reset-password`
 
 ---
 

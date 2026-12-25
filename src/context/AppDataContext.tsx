@@ -43,6 +43,8 @@ interface AppDataContextValue {
   user: User | null;
   isAdmin: boolean;
   authLoading: boolean;
+  isPasswordRecovery: boolean;
+  clearPasswordRecovery: () => void;
   refreshPublicData: () => Promise<void>;
   signOut: () => Promise<void>;
 }
@@ -60,6 +62,11 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [authLoading, setAuthLoading] = useState(isSupabaseConfigured);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
+
+  const clearPasswordRecovery = useCallback(() => {
+    setIsPasswordRecovery(false);
+  }, []);
 
   const refreshPublicData = useCallback(async () => {
     if (!isSupabaseConfigured) {
@@ -121,7 +128,13 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       void verifySession(data.session);
     });
 
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (event === 'PASSWORD_RECOVERY' && mounted) {
+        setIsPasswordRecovery(true);
+      }
+      if (event === 'SIGNED_OUT' && mounted) {
+        setIsPasswordRecovery(false);
+      }
       void verifySession(nextSession);
     });
 
@@ -137,6 +150,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     }
     setSession(null);
     setIsAdmin(false);
+    setIsPasswordRecovery(false);
   }, []);
 
   return (
@@ -153,6 +167,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         user: session?.user ?? null,
         isAdmin,
         authLoading,
+        isPasswordRecovery,
+        clearPasswordRecovery,
         refreshPublicData,
         signOut,
       }}

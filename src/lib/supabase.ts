@@ -172,6 +172,17 @@ export const supabaseDiagnostics = {
 
 export const SUPABASE_MEDIA_BUCKET = 'kck-media';
 
+/**
+ * Builds an environment-safe absolute callback URL honoring Vite's BASE_URL.
+ * Works identically on AI Studio preview, Cloudflare Pages, Netlify, and GitHub Pages.
+ */
+export function getAuthRedirectUrl(subPath = ''): string {
+  const rawBase = import.meta.env.BASE_URL || '/';
+  const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+  const cleanSub = subPath.replace(/^\/+/, '');
+  return `${window.location.origin}${base}${cleanSub}`;
+}
+
 export const supabase: SupabaseClient | null = isSupabaseConfigured
   ? createClient(supabaseUrl, supabaseAnonKey, {
       auth: {
@@ -202,7 +213,7 @@ export async function testSupabaseConnection(): Promise<ConnectionTestResult> {
       tablesReady: false,
       message:
         reasons ||
-        'VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY was missing during the build. Add them in Netlify and redeploy with Clear Cache.',
+        'VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY was missing during the build. Add them in your hosting environment variables and trigger a fresh redeploy.',
     };
   }
 

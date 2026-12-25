@@ -75,7 +75,7 @@ export function Layout({ children }: { children: ReactNode }) {
               </button>
             ) : (
               <Link
-                to="/admin/login"
+                to="/login"
                 className="px-4 py-2 text-xs font-semibold text-white bg-[#1D6FF2] hover:bg-[#155CD1] rounded-lg transition-colors duration-150 whitespace-nowrap shrink-0"
               >
                 Sign In
@@ -147,7 +147,7 @@ export function Layout({ children }: { children: ReactNode }) {
                 </button>
               ) : (
                 <Link
-                  to="/admin/login"
+                  to="/login"
                   className="flex items-center justify-center w-full min-h-[44px] rounded-lg bg-[#1D6FF2] hover:bg-[#155CD1] text-white text-sm font-semibold transition-colors"
                 >
                   Sign In / Sign Up
@@ -241,7 +241,7 @@ export function Layout({ children }: { children: ReactNode }) {
                 Software Catalog
               </Link>
               <Link
-                to={isAdmin ? '/admin' : '/admin/login'}
+                to={isAdmin ? '/admin' : '/login'}
                 className="hover:text-white transition-colors"
               >
                 {isAdmin ? 'Admin Dashboard' : 'Sign In'}

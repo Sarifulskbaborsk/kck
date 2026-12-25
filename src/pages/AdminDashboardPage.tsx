@@ -9,6 +9,7 @@ import {
   Megaphone,
   Menu,
   Settings,
+  ShieldCheck,
   X,
 } from 'lucide-react';
 import { SeoHead } from '../components/SeoHead';
@@ -24,6 +25,7 @@ import {
   fetchProjects,
   fetchReleases,
 } from '../lib/api';
+import { AuthPage } from './AuthPage';
 import { isAuthorizedAdminEmail } from '../lib/security';
 import type {
   ContactMessageRecord,
@@ -92,25 +94,60 @@ export function AdminDashboardPage() {
   );
 
   useEffect(() => {
-    if (!authLoading && (!isConfigured || !isAuthorized)) {
-      if (user && !isAuthorizedAdminEmail(user.email)) {
-        navigate('/', { replace: true });
-      } else {
-        navigate('/admin/login', { replace: true });
-      }
-    }
-  }, [authLoading, isConfigured, isAuthorized, user, navigate]);
-
-  useEffect(() => {
     if (!authLoading && isAuthorized) {
       void loadAdminData();
     }
   }, [authLoading, isAuthorized, loadAdminData]);
 
-  if (authLoading || !isAuthorized || !user) {
+  if (authLoading) {
     return (
       <div className="min-h-screen bg-[#071120] text-slate-300 flex items-center justify-center text-sm">
         Verifying administrator access...
+      </div>
+    );
+  }
+
+  // Unauthenticated or unconfigured visitors see the unified Admin Portal login directly at /admin
+  if (!isConfigured || !user) {
+    return <AuthPage adminPortal />;
+  }
+
+  // Signed-in non-admin users are strictly denied access to the Admin Dashboard
+  if (!isAuthorized) {
+    return (
+      <div className="min-h-screen bg-[#071120] text-white flex items-center justify-center px-5">
+        <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#0B1A30] p-8 text-center space-y-5">
+          <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-red-500/15 border border-red-400/30 text-red-300 mx-auto">
+            <ShieldCheck className="w-6 h-6" aria-hidden="true" />
+          </div>
+          <div className="space-y-2">
+            <h1 className="font-display text-2xl font-bold">Admin Access Required</h1>
+            <p className="text-sm text-slate-300 leading-relaxed">
+              Signed in as <strong>{user.email}</strong>.{' '}
+              {!user.email_confirmed_at
+                ? 'Please verify your email address before accessing the Admin Portal.'
+                : isAuthorizedAdminEmail(user.email)
+                  ? 'Your admin email is verified, but it must also be registered in public.admin_users in Supabase.'
+                  : 'Only the authorized KCK GROUP administrator account can open this dashboard.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+            <button
+              type="button"
+              onClick={() => navigate('/', { replace: true })}
+              className="min-h-[42px] px-5 rounded-lg bg-[#1D6FF2] hover:bg-[#155CD1] text-white text-sm font-semibold transition-colors"
+            >
+              Return Home
+            </button>
+            <button
+              type="button"
+              onClick={() => void signOut()}
+              className="min-h-[42px] px-5 rounded-lg border border-white/20 hover:bg-white/10 text-white text-sm font-semibold transition-colors"
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
