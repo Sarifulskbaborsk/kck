@@ -85,8 +85,8 @@ Expected Live URL: `https://sarifulskbaborsk.github.io/kck/`
 ### Build Details
 - **Build command:** `npm run build`
 - **Output directory:** `dist`
-- **Base path:** defaults to `/kck/` in `vite.config.ts` (overridable with `VITE_BASE_PATH`).
-- **SPA refresh & 404 fix:** GitHub Actions copies `dist/index.html` to `dist/404.html` during workflow build; `public/` intentionally omits `_redirects` and `404.html` so Cloudflare Pages native SPA fallback works without redirect loops.
+- **Base path:** defaults to `/` in `vite.config.ts` (GitHub Actions sets `VITE_BASE_PATH` to `/<repo-name>/`).
+- **SPA refresh & 404 fix:** GitHub Actions copies `dist/index.html` to `dist/404.html` during workflow build; Vercel uses `vercel.json` rewrites; Cloudflare Pages uses native SPA fallback.
 
 ---
 

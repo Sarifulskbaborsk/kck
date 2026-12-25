@@ -24,6 +24,17 @@ export function SeoHead({ title, description }: SeoHeadProps) {
     if (ogDesc) {
       ogDesc.setAttribute('content', description);
     }
+
+    const currentUrl = `${window.location.origin}${window.location.pathname}`;
+    const ogUrl = document.querySelector('meta[property="og:url"]');
+    if (ogUrl) {
+      ogUrl.setAttribute('content', currentUrl);
+    }
+
+    const canonical = document.querySelector('link[rel="canonical"]');
+    if (canonical) {
+      canonical.setAttribute('href', currentUrl);
+    }
   }, [title, description]);
 
   return null;

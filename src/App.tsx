@@ -34,12 +34,10 @@ function RootRoute() {
   );
 }
 
-const routerBasename = (import.meta.env.BASE_URL || '/kck/').replace(/\/+$/, '') || '/';
-
 export default function App() {
   return (
     <AppDataProvider>
-      <BrowserRouter basename={routerBasename}>
+      <BrowserRouter>
         <Routes>
           {/* Public Homepage: Auth Page when signed out, full HomePage when signed in */}
           <Route path="/" element={<RootRoute />} />
